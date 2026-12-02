@@ -43,7 +43,7 @@ jobs:
           cp -a public/. "$standalone/public/"
           cp -a .next/static/. "$standalone/.next/static/"
           printf '%s\n' "$GITHUB_SHA" > "$standalone/RELEASE_COMMIT"
-          tar --exclude='./node_modules/@next/swc-*' \
+          tar --exclude='./data' --exclude='./database' --exclude='./node_modules/@next/swc-*' \
             -czf "$RUNNER_TEMP/assets/$RELEASE_ASSET" -C "$standalone" .
           tar -tzf "$RUNNER_TEMP/assets/$RELEASE_ASSET" > "$RUNNER_TEMP/release-files.txt"
           if grep -E '(^|/)(site\.db(-[^/]*)?|site\.sql|\.env(\.[^/]*)?|next-swc\.[^/]+\.node)$' "$RUNNER_TEMP/release-files.txt"; then
@@ -63,6 +63,7 @@ jobs:
               test "$(getconf GNU_LIBC_VERSION)" = "glibc 2.28"
               test "$(node --version)" = "v22.23.4"
               ulimit -v 8388608
+              printf "%s / %s / virtual memory limit %s KiB\n" "$(getconf GNU_LIBC_VERSION)" "$(node --version)" "$(ulimit -v)"
               DATA_DIR="$(mktemp -d)" node --disable-wasm-trap-handler /cpanel-smoke.mjs /app
             '
 

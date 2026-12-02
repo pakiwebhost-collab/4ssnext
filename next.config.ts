@@ -1,7 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  ...(process.env.CPANEL_BUILD === "1" && { output: "standalone" as const }),
+  ...(process.env.CPANEL_BUILD === "1" && {
+    output: "standalone" as const,
+    outputFileTracingExcludes: { "/*": ["./data/**/*", "./database/**/*"] },
+  }),
   // Keep WordPress-style URLs (e.g. /about-us/) so existing links and SEO rankings carry over.
   trailingSlash: true,
   serverExternalPackages: ["sanitize-html", "nodemailer"],
