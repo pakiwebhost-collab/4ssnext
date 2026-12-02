@@ -1,0 +1,82 @@
+name: Build cPanel release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cpanel-release-${{ github.sha }}
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      RELEASE_ASSET: 4ssnext-linux-x64.tar.gz
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.4'
+          cache: npm
+
+      - run: npm ci
+      - name: Build the standalone server
+        env:
+          CPANEL_BUILD: '1'
+          SITE_URL: https://dev.4ssecurity.pk
+        run: DATA_DIR="$RUNNER_TEMP/build-data" npm run build
+
+      - name: Package the runtime and deploy it to a test directory
+        run: |
+          standalone=.next/standalone
+          test -f "$standalone/server.js"
+          mkdir -p "$standalone/public" "$standalone/.next/static" "$RUNNER_TEMP/assets"
+          cp -a public/. "$standalone/public/"
+          cp -a .next/static/. "$standalone/.next/static/"
+          printf '%s\n' "$GITHUB_SHA" > "$standalone/RELEASE_COMMIT"
+          tar --exclude='./node_modules/@next/swc-*' \
+            -czf "$RUNNER_TEMP/assets/$RELEASE_ASSET" -C "$standalone" .
+          tar -tzf "$RUNNER_TEMP/assets/$RELEASE_ASSET" > "$RUNNER_TEMP/release-files.txt"
+          if grep -E '(^|/)(site\.db(-[^/]*)?|site\.sql|\.env(\.[^/]*)?|next-swc\.[^/]+\.node)$' "$RUNNER_TEMP/release-files.txt"; then
+            echo 'Unexpected database, environment file, or native SWC compiler in the runtime archive.' >&2
+            exit 1
+          fi
+          (cd "$RUNNER_TEMP/assets" && sha256sum "$RELEASE_ASSET" > "$RELEASE_ASSET.sha256")
+          node deploy/cpanel.cjs "$RUNNER_TEMP/cpanel-smoke" "$RUNNER_TEMP/assets"
+
+      - name: Test AlmaLinux 8.10 with GLIBC 2.28 and an 8 GiB address-space limit
+        run: |
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -v "$(command -v node):/usr/local/bin/node:ro" \
+            -v "$RUNNER_TEMP/cpanel-smoke:/app" \
+            -v "$GITHUB_WORKSPACE/deploy/cpanel-smoke.mjs:/cpanel-smoke.mjs:ro" \
+            almalinux:8.10 bash -euc '
+              test "$(getconf GNU_LIBC_VERSION)" = "glibc 2.28"
+              test "$(node --version)" = "v22.23.4"
+              ulimit -v 8388608
+              DATA_DIR="$(mktemp -d)" node --disable-wasm-trap-handler /cpanel-smoke.mjs /app
+            '
+
+      - name: Publish the verified release for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="cpanel-$GITHUB_SHA"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "The verified release for this commit already exists."
+            exit 0
+          fi
+          gh release create "$tag" \
+            "$RUNNER_TEMP/assets/$RELEASE_ASSET" "$RUNNER_TEMP/assets/$RELEASE_ASSET.sha256" \
+            --target "$GITHUB_SHA" --title "cPanel ${GITHUB_SHA:0:12}" \
+            --notes "Verified on AlmaLinux 8.10, GLIBC 2.28, and Node.js 22.23.4." \
+            --prerelease --latest=false

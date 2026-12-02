@@ -1,4 +1,4 @@
 ---
 deployment:
   tasks:
-    - /opt/cpanel/ea-nodejs22/bin/node deploy/cpanel.cjs /home/fourssecurity/4ssnext-app
+    - /opt/cpanel/ea-nodejs22/bin/node --disable-wasm-trap-handler deploy/cpanel.cjs /home/fourssecurity/4ssnext-app

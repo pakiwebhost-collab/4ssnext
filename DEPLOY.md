@@ -44,14 +44,15 @@ Works on DigitalOcean, Hetzner, Contabo, AWS Lightsail and similar (1 GB RAM is 
 Confirm that `dev.4ssecurity.pk` belongs to `fourssecurity` in **Domains**, that its DNS points to
 the VPS, and that **SSL/TLS Status** shows a valid certificate. Run AutoSSL if needed. The AlmaLinux 8
 packages for this setup are `ea-ruby27-mod_passenger`, `ea-apache24-mod_env`, and `ea-nodejs22`.
-The deploy task uses `/opt/cpanel/ea-nodejs22/bin/node`. The deploy environment also needs `tar`, npm registry
-access and outbound HTTPS to Google Fonts for the existing `next/font/google` build.
+The deploy task uses `/opt/cpanel/ea-nodejs22/bin/node`, `tar`, and outbound HTTPS to GitHub and its release
+asset CDN. GitHub Actions handles npm installation, Google Fonts downloads and the Webpack build.
 [cPanel Node.js documentation](https://docs.cpanel.net/knowledge-base/web-services/how-to-install-a-node.js-application/)
 
-The pinned Next.js 16.4.6 x64 native SWC binary requires GLIBC 2.30. On GLIBC 2.28, Next.js falls back
-to its version-matched SWC WASM package from the npm registry. The deploy task builds with Webpack and uses
-Node's `--disable-wasm-trap-handler` option to avoid the large WASM virtual-memory reservation. Keep registry
-access available to the Git deployment task. [Next.js Webpack and WASM](https://nextjs.org/docs/app/api-reference/turbopack#supported-platforms)
+The pinned Next.js native SWC compiler requires newer GLIBC symbols than AlmaLinux 8 provides.
+**Build cPanel release** runs on each push to `main` and packages the Next.js standalone server for Linux x64.
+The compiler binary stays out of the archive. The workflow starts the packaged application on AlmaLinux 8.10
+with GLIBC 2.28, Node.js 22.23.4 and an 8192 MiB virtual address-space limit before publishing the release.
+[Next.js standalone output](https://nextjs.org/docs/app/api-reference/config/next-config-js/output#automatically-copying-traced-files)
 
 From Windows PowerShell, in `D:\xampp\htdocs\4ssnextjs`, run this once if the GitHub repository is empty
 and there is no local Git repository. If GitHub already has commits, start from its existing history.
@@ -65,8 +66,9 @@ git remote add origin https://github.com/pakiwebhost-collab/4ssnext.git
 git push -u origin main
 ```
 
-Before committing, confirm `.cpanel.yml`, `app.js`, `deploy/cpanel.cjs` and `package-lock.json` are staged.
-Keep `data/`, `database/site.db`, `database/site.sql`, and real `.env.*` files out of Git.
+Before committing, confirm `.cpanel.yml`, `app.js`, `deploy/cpanel.cjs`, `.github/workflows/cpanel-release.yml`
+and `package-lock.json` are staged. Keep `data/`, `database/site.db`, `database/site.sql`, and real `.env.*`
+files out of Git.
 
 ### 2. Upload the SQLite database once
 
@@ -78,18 +80,19 @@ and `private/` in the same folder. The supplied workspace has no uploaded files 
 The existing admin account comes from the snapshot. Use its existing credentials for the first login.
 `ADMIN_EMAIL` and `ADMIN_PASSWORD` apply when seeding an empty database.
 
-### 3. Clone and build in cPanel
+### 3. Clone and deploy the verified Linux release
 
 In **Git™ Version Control → Create**, enable **Clone a Repository**. Set the clone URL to
 `https://github.com/pakiwebhost-collab/4ssnext.git` and the repository path to `repositories/4ssnext`
-under `/home/fourssecurity`. Use the `main` branch. For a private repository, configure a read-only GitHub
-deploy key once, then clone using the corresponding SSH URL. cPanel's built-in **Terminal** can handle the
-one-time key setup. [cPanel private repository setup](https://docs.cpanel.net/knowledge-base/web-services/guide-to-git-set-up-access-to-private-repositories/)
+under `/home/fourssecurity`. Use the `main` branch. The deploy script downloads release assets from this
+public GitHub repository for the checked-out commit.
 
-Open **Manage → Pull or Deploy → Deploy HEAD Commit** and wait for the deployment to finish. The committed
-`.cpanel.yml` runs `npm ci` and the Webpack production build from a Git snapshot. It activates a completed
-release under `/home/fourssecurity/4ssnext-app` and updates `tmp/restart.txt`. It also retains the previous
-release. The build uses a temporary data folder. The application reads `4ssnext-data` when Passenger starts it.
+Wait for the commit's **Build cPanel release** run to succeed then open **Manage → Pull or Deploy**. For an
+existing checkout, click **Update from Remote** before **Deploy HEAD Commit**. The `.cpanel.yml` task downloads
+the Linux release for the checked-out commit, verifies its SHA-256 checksum and activates it under
+`/home/fourssecurity/4ssnext-app`. It updates `tmp/restart.txt` for Passenger and retains the previous release.
+The application opens the existing database from `4ssnext-data` at runtime.
+[GitHub Actions](https://github.com/pakiwebhost-collab/4ssnext/actions/workflows/cpanel-release.yml) ·
 [cPanel Git deployment](https://docs.cpanel.net/knowledge-base/web-services/guide-to-git-deployment/)
 
 ### 4. Register the app in Application Manager
@@ -119,19 +122,21 @@ Set `SMTP_*` only if email delivery is required. Keep `INSECURE_COOKIES` unset s
 HTTPS. The staging URL sends `noindex, nofollow` automatically.
 
 Open `https://dev.4ssecurity.pk/`, `/our-services/`, and `/admin/login/`. Confirm the homepage images and
-an admin login over HTTPS. The Git deployment installs dependencies, builds the release, and signals Passenger.
+an admin login over HTTPS. Each Git deployment activates the downloaded release and signals Passenger.
 
 ### 5. Deploy updates from the cPanel UI
 
 1. Commit and push the update to `main` on GitHub.
-2. Open **Git™ Version Control → Manage → Pull or Deploy → Update from Remote**.
-3. Confirm the new HEAD commit and click **Deploy HEAD Commit**. Once it finishes, reload the staging site.
+2. Wait for **Build cPanel release** to succeed for that commit.
+3. Open **Git™ Version Control → Manage → Pull or Deploy → Update from Remote**.
+4. Confirm the new HEAD commit and click **Deploy HEAD Commit**. Once it finishes, reload the staging site.
 
-For a failed build, use **File Manager → Show Hidden Files** and check
-`/home/fourssecurity/.cpanel/logs/vc_*_git_deploy.log`. The previous release stays active if the new build
-fails before activation. If an interrupted deployment left `/home/fourssecurity/4ssnext-app/.deploy-lock`,
+For a failed build, open its GitHub Actions run. For a failed deployment, use **File Manager → Show Hidden
+Files** and check `/home/fourssecurity/.cpanel/logs/vc_*_git_deploy.log`. If the log reports a missing release,
+check that the workflow succeeded for the checked-out commit and retry. The previous release stays active
+when a deployment fails before activation. If an interrupted deployment left `/home/fourssecurity/4ssnext-app/.deploy-lock`,
 remove the lock folder only after confirming no deployment is still running, then retry. Check Passenger logs
-in `/home/fourssecurity/4ssnext-app/logs/` if the build succeeds but the site returns a 500 or 503.
+in `/home/fourssecurity/4ssnext-app/logs/` if deployment succeeds but the site returns a 500 or 503.
 Back up `4ssnext-data` separately, with a consistent SQLite snapshot and both attached-file folders.
 [cPanel Git troubleshooting](https://docs.cpanel.net/knowledge-base/web-services/guide-to-git-advanced-configuration-and-troubleshooting/)
 

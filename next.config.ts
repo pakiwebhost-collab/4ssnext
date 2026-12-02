@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  ...(process.env.CPANEL_BUILD === "1" && { output: "standalone" as const }),
   // Keep WordPress-style URLs (e.g. /about-us/) so existing links and SEO rankings carry over.
   trailingSlash: true,
   serverExternalPackages: ["sanitize-html", "nodemailer"],
@@ -12,7 +13,6 @@ const nextConfig: NextConfig = {
   experimental: {
     // Booking requests may carry up to 3 x 10 MB attachments.
     serverActions: { bodySizeLimit: "32mb" },
-    ...(process.env.CPANEL_BUILD === "1" && { cpus: 2, webpackMemoryOptimizations: true }),
   },
   async redirects() {
     // 301 (not Next's default 308) to match the migration plan; search engines treat both as permanent.

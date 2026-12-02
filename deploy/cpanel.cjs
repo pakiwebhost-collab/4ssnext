@@ -1,6 +1,8 @@
 const { spawnSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const { pipeline } = require("node:stream/promises");
 
 const repository = path.resolve(__dirname, "..");
 const appRoot = process.argv[2];
@@ -12,6 +14,8 @@ const releases = path.join(appRoot, "releases");
 const currentFile = path.join(appRoot, "current-release");
 const lock = path.join(appRoot, ".deploy-lock");
 const git = fs.existsSync("/usr/local/cpanel/3rdparty/bin/git") ? "/usr/local/cpanel/3rdparty/bin/git" : "git";
+const assetName = "4ssnext-linux-x64.tar.gz";
+const localAssets = process.argv[3];
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { stdio: "inherit", ...options });
@@ -22,7 +26,26 @@ function run(command, args, options = {}) {
   return result.stdout;
 }
 
-function deploy() {
+async function getAsset(commit, name) {
+  const destination = path.join(lock, name);
+  if (localAssets) {
+    fs.copyFileSync(path.join(localAssets, name), destination);
+    return destination;
+  }
+
+  const release = `https://github.com/pakiwebhost-collab/4ssnext/releases/download/cpanel-${commit}`;
+  const response = await fetch(`${release}/${name}`, { signal: AbortSignal.timeout(180_000) });
+  if (response.status === 404) {
+    throw new Error(`Release for ${commit} is missing. Wait for the Build cPanel release workflow for that commit to succeed, then deploy again.`);
+  }
+  if (!response.ok || !response.body) {
+    throw new Error(`Could not download ${name} (HTTP ${response.status})`);
+  }
+  await pipeline(response.body, fs.createWriteStream(destination));
+  return destination;
+}
+
+async function deploy() {
   fs.mkdirSync(appRoot, { recursive: true });
   try {
     fs.mkdirSync(lock);
@@ -40,34 +63,29 @@ function deploy() {
     const commit = run(git, ["rev-parse", "HEAD"], {
       cwd: repository, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"],
     }).trim();
-    release = fs.mkdtempSync(path.join(releases, `release-${commit.slice(0, 12)}-`));
-    const archive = path.join(lock, "source.tar");
-    run(git, ["archive", "--format=tar", `--output=${archive}`, commit], { cwd: repository });
-    run("tar", ["-xf", archive, "-C", release]);
+    if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error("Invalid Git commit ID");
 
-    const buildData = path.join(lock, "build-data");
-    const env = {
-      ...process.env,
-      PATH: [path.dirname(process.execPath), process.env.PATH].join(path.delimiter),
-      CPANEL_BUILD: "1",
-      DATA_DIR: buildData,
-      SITE_URL: "https://dev.4ssecurity.pk",
-      NODE_OPTIONS: [process.env.NODE_OPTIONS, "--max-old-space-size=2048 --disable-wasm-trap-handler"].filter(Boolean).join(" "),
-      NEXT_TELEMETRY_DISABLED: "1",
-    };
-    const npm = process.platform === "win32" ? { command: "npm.cmd", shell: true } : { command: "npm", shell: false };
-    const buildOptions = { cwd: release, env, shell: npm.shell };
-    console.log(`Building ${commit} with Node ${process.version}`);
-    run(npm.command, ["ci", "--include=dev", "--include=optional", "--no-audit", "--no-fund"], buildOptions);
-    run(npm.command, ["run", "build"], buildOptions);
-    run(process.execPath, ["-e", "require('node:sqlite'); require('sharp')"], { cwd: release });
-    run(process.execPath, ["--check", "app.js"], { cwd: release });
-    fs.accessSync(path.join(release, ".next", "BUILD_ID"));
+    console.log(`Fetching the prebuilt Linux release for ${commit}`);
+    const checksumFile = await getAsset(commit, `${assetName}.sha256`);
+    const expected = fs.readFileSync(checksumFile, "utf8").trim().split(/\s+/, 1)[0];
+    const archive = await getAsset(commit, assetName);
+    const checksum = createHash("sha256");
+    for await (const chunk of fs.createReadStream(archive)) checksum.update(chunk);
+    if (checksum.digest("hex") !== expected) throw new Error("Release checksum does not match");
+
+    release = fs.mkdtempSync(path.join(releases, `release-${commit.slice(0, 12)}-`));
+    run("tar", ["-xzf", archive, "-C", release]);
+    if (fs.readFileSync(path.join(release, "RELEASE_COMMIT"), "utf8").trim() !== commit) {
+      throw new Error("The archive was built from a different commit");
+    }
+    for (const requiredFile of ["server.js", ".next/BUILD_ID", ".next/static", "public"]) {
+      fs.accessSync(path.join(release, requiredFile));
+    }
 
     const entry = path.join(lock, "app.js");
     const nextFile = path.join(lock, "current-release");
     const releaseName = path.basename(release);
-    fs.copyFileSync(path.join(release, "app.js"), entry);
+    fs.copyFileSync(path.join(repository, "app.js"), entry);
     fs.writeFileSync(nextFile, `${releaseName}\n`);
     fs.renameSync(entry, path.join(appRoot, "app.js"));
     fs.renameSync(nextFile, currentFile);
@@ -95,4 +113,7 @@ function deploy() {
   }
 }
 
-deploy();
+deploy().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
