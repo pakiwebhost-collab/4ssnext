@@ -34,15 +34,27 @@ async function getAsset(commit, name) {
   }
 
   const release = `https://github.com/pakiwebhost-collab/4ssnext/releases/download/cpanel-${commit}`;
-  const response = await fetch(`${release}/${name}`, { signal: AbortSignal.timeout(180_000) });
-  if (response.status === 404) {
-    throw new Error(`Release for ${commit} is missing. Wait for the Build cPanel release workflow for that commit to succeed, then deploy again.`);
+  const stalled = new AbortController();
+  const idleTimer = setTimeout(() => stalled.abort(new Error(`Download stalled for ${name}`)), 60_000);
+  try {
+    const signal = AbortSignal.any([stalled.signal, AbortSignal.timeout(25 * 60_000)]);
+    const response = await fetch(`${release}/${name}`, { signal });
+    if (response.status === 404) {
+      throw new Error(`Release for ${commit} is missing. Wait for the Build cPanel release workflow for that commit to succeed, then deploy again.`);
+    }
+    if (!response.ok || !response.body) {
+      throw new Error(`Could not download ${name} (HTTP ${response.status})`);
+    }
+    await pipeline(response.body, async function* (chunks) {
+      for await (const chunk of chunks) {
+        idleTimer.refresh();
+        yield chunk;
+      }
+    }, fs.createWriteStream(destination));
+    return destination;
+  } finally {
+    clearTimeout(idleTimer);
   }
-  if (!response.ok || !response.body) {
-    throw new Error(`Could not download ${name} (HTTP ${response.status})`);
-  }
-  await pipeline(response.body, fs.createWriteStream(destination));
-  return destination;
 }
 
 async function deploy() {
