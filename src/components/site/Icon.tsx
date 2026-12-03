@@ -1,12 +1,12 @@
 import {
-  Building2, Car, Cctv, Factory, Flame, Fuel, GraduationCap, ConciergeBell, Landmark, MapPin, MonitorCheck,
+  Building2, Car, Cctv, Factory, Flame, Fuel, GraduationCap, ConciergeBell, Hospital, House, Landmark, MapPin, MonitorCheck,
   Shield, ShieldCheck, ShoppingCart, Siren, Star, Truck, Users, type LucideProps,
 } from "lucide-react";
 
 const MAP = {
   car: Car, cctv: Cctv, truck: Truck, shield: ShieldCheck, siren: Siren, monitor: MonitorCheck, graduation: GraduationCap,
   flame: Flame, bell: ConciergeBell, users: Users, star: Star, building: Building2, landmark: Landmark, factory: Factory,
-  cart: ShoppingCart, fuel: Fuel, map: MapPin,
+  cart: ShoppingCart, fuel: Fuel, map: MapPin, hospital: Hospital, home: House,
 } as const;
 
 export const ICON_NAMES = Object.keys(MAP);

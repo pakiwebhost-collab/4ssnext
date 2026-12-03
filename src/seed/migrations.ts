@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import newPages2026_11 from "./pages-2026-11.json";
 
 /**
  * One-time data/schema migrations. Each runs once per database (tracked in the `migrations` table), after the
@@ -47,6 +48,18 @@ function fixShortLinks(db: DatabaseSync) {
   }
 }
 
+/**
+ * Adds industry and location pages published on the old site in November 2026 (housing societies, hospitals,
+ * offices, schools; Hyderabad, Peshawar, Quetta). Pages whose path already exists are left untouched.
+ */
+function addPages2026_11(db: DatabaseSync) {
+  const insert = db.prepare(`INSERT OR IGNORE INTO pages (path, type, template, title, heading, eyebrow, summary, hero_image, images, icon, body, meta_title, meta_description, show_in_listing, has_detail, sort, published, updated_at)
+    VALUES (?, ?, 'default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, 1, ?)`);
+  for (const p of newPages2026_11) {
+    insert.run(p.path, p.type, p.title, p.heading, p.eyebrow, p.summary, p.hero, JSON.stringify(p.images), p.icon, p.body, p.metaTitle, p.metaDescription, p.sort, p.updated);
+  }
+}
+
 const MIGRATIONS: Migration[] = [
   {
     id: "2026-11-17-post-cover-alt",
@@ -63,6 +76,7 @@ const MIGRATIONS: Migration[] = [
     },
   },
   { id: "2026-11-17-fix-short-internal-links", run: fixShortLinks },
+  { id: "2026-12-03-add-industry-location-pages", run: addPages2026_11 },
 ];
 
 export function runMigrations(db: DatabaseSync) {

@@ -3,6 +3,7 @@ import Footer from "@/components/site/Footer";
 import WhatsAppButton from "@/components/site/WhatsAppButton";
 import { getSite, listPages } from "@/lib/content";
 import { pagePath } from "@/lib/util";
+import { menuFor } from "@/lib/nav";
 
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
   const site = getSite();
@@ -12,9 +13,9 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
 
   const nav: NavItem[] = [
     { label: "Home", href: "/" },
-    { label: "Services", href: "/our-services/", children: services.map((p) => ({ label: p.title, href: pagePath(p.path) })) },
-    { label: "Industries", href: "/industries/", children: industries.map((p) => ({ label: p.title, href: pagePath(p.path) })) },
-    { label: "Locations", href: "/locations/", children: locations.map((p) => ({ label: p.title, href: pagePath(p.path) })) },
+    { label: "Services", href: "/our-services/", children: menuFor("service", services) },
+    { label: "Industries", href: "/industries/", children: menuFor("industry", industries) },
+    { label: "Locations", href: "/locations/", children: menuFor("location", locations) },
     { label: "Client", href: "/client/" },
     {
       label: "About",

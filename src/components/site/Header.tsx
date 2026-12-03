@@ -4,10 +4,11 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ChevronDown, Clock, Mail, Menu, Phone, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Clock, Mail, Menu, Phone, X } from "lucide-react";
 import { FacebookIcon, LinkedinIcon, InstagramIcon, YoutubeIcon } from "./Icon";
+import type { NavLink } from "@/lib/nav";
 
-export type NavItem = { label: string; href: string; children?: { label: string; href: string; note?: string }[] };
+export type NavItem = { label: string; href: string; children?: NavLink[] };
 
 type Props = {
   nav: NavItem[];
@@ -81,17 +82,38 @@ export default function Header({ nav, phone, email, hours, social }: Props) {
                     <ChevronDown className="size-3.5 transition-transform group-hover:rotate-180" />
                   </Link>
                   <div className="invisible absolute left-1/2 top-full w-80 -translate-x-1/2 translate-y-2 opacity-0 transition-all group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100">
-                    <div className="overflow-hidden rounded-md border border-line bg-white shadow-2xl">
-                      <div className="h-1 bg-gold" />
+                    <div className="rounded-md border border-line bg-white shadow-2xl">
+                      <div className="h-1 rounded-t-md bg-gold" />
                       <ul className="p-2">
-                        {item.children.map((c) => (
-                          <li key={c.href}>
-                            <Link href={c.href} className={`block rounded px-4 py-2.5 text-sm hover:bg-paper ${pathname === c.href ? "text-gold-dark font-semibold" : "text-ink/85"}`}>
-                              {c.label}
-                              {c.note && <span className="block text-xs text-steel">{c.note}</span>}
-                            </Link>
-                          </li>
-                        ))}
+                        {item.children.map((c) =>
+                          c.children?.length ? (
+                            <li key={c.href} className="group/sub relative">
+                              <Link href={c.href} className={`flex items-center justify-between gap-2 rounded px-4 py-2.5 text-sm hover:bg-paper ${pathname === c.href ? "text-gold-dark font-semibold" : "text-ink/85"}`}>
+                                {c.label}
+                                <ChevronRight className="size-3.5 shrink-0" />
+                              </Link>
+                              <div className="invisible absolute left-full top-0 -mt-3 pl-2 opacity-0 transition-all group-hover/sub:visible group-hover/sub:opacity-100 group-focus-within/sub:visible group-focus-within/sub:opacity-100">
+                                <div className="w-80 rounded-md border border-line bg-white shadow-2xl">
+                                  <div className="h-1 rounded-t-md bg-gold" />
+                                  <ul className="p-2">
+                                    {c.children.map((s) => (
+                                      <li key={s.href}>
+                                        <Link href={s.href} className={`block rounded px-4 py-2.5 text-sm hover:bg-paper ${pathname === s.href ? "text-gold-dark font-semibold" : "text-ink/85"}`}>{s.label}</Link>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              </div>
+                            </li>
+                          ) : (
+                            <li key={c.href}>
+                              <Link href={c.href} className={`block rounded px-4 py-2.5 text-sm hover:bg-paper ${pathname === c.href ? "text-gold-dark font-semibold" : "text-ink/85"}`}>
+                                {c.label}
+                                {c.note && <span className="block text-xs text-steel">{c.note}</span>}
+                              </Link>
+                            </li>
+                          ),
+                        )}
                       </ul>
                     </div>
                   </div>
@@ -135,7 +157,16 @@ export default function Header({ nav, phone, email, hours, social }: Props) {
                       <ul className="overflow-hidden">
                         <li><Link href={item.href} className="block py-2 pl-3 text-sm font-semibold text-gold">View all {item.label.toLowerCase()}</Link></li>
                         {item.children.map((c) => (
-                          <li key={c.href}><Link href={c.href} className="block py-2 pl-3 text-sm text-white/75 hover:text-white">{c.label}</Link></li>
+                          <li key={c.href}>
+                            <Link href={c.href} className="block py-2 pl-3 text-sm text-white/75 hover:text-white">{c.label}</Link>
+                            {c.children?.length ? (
+                              <ul className="ml-3 border-l border-white/15">
+                                {c.children.map((s) => (
+                                  <li key={s.href}><Link href={s.href} className="block py-1.5 pl-4 text-[13px] text-white/60 hover:text-white">{s.label}</Link></li>
+                                ))}
+                              </ul>
+                            ) : null}
+                          </li>
                         ))}
                       </ul>
                     </div>
